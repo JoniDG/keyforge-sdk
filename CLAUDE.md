@@ -17,29 +17,37 @@ Toolkit para devs que quieren escribir **plugins** o **clientes externos** del d
 
 ## Stack
 
-- Go 1.24 (subdir `go/`).
-- Tipos del protocolo: módulo publicado `github.com/JoniDG/keyforge-protocol/go` (tag `go/vX.Y.Z`; en `go get` va sin el prefijo: `@v0.16.1`). Nunca redefinir tipos del protocolo a mano.
-- WebSocket: `github.com/coder/websocket` (misma lib que `keyforge-core`; API con `context`, y `websocket.Accept` sirve para el server fake de los tests). Ojo: cancelar el ctx de un `Read` **bloqueado** corta la conexión sin close frame (el peer ve un cierre anormal); con un ctx ya cancelado de entrada, en cambio, no la cierra. Por eso `plugin` lee con `context.WithoutCancel` y, al cancelar, cierra con `conn.Close()` (close 1000).
-- Tests: `testify`, `mockery`.
-- **Node** (`node/`, decidido 2026-10-05): Node ≥22.4, TS estricto, sin dependencias en runtime.
-  - WebSocket **nativo** de Node (global `WebSocket`); `ws` solo como devDep para el daemon falso de los tests (`src/testing.ts`, fuera del build y del coverage).
+- **Go** (`go/`): Go 1.24. WebSocket con `github.com/coder/websocket` (misma lib que `keyforge-core`; `websocket.Accept` sirve para el server fake de los tests). Tests: `testify`, `mockery`.
+- **Node** (`node/`, paquete npm `@jdg-keyforge/sdk`): Node ≥22.4, TS estricto, **sin dependencias en runtime** (WebSocket nativo; `ws` solo como devDep para el daemon falso de los tests, `src/testing.ts`, fuera del build y del coverage).
   - Los examples de `examples/node/*` dependen de `file:../../../node`: necesitan `npm run build` en `node/` antes.
-  - `@jdg-keyforge/protocol` solo trae tipos, así que los frames se validan con **guards a mano** (`src/guards.ts` + `isInvocation` en `plugin.ts`) que cubren lo que el SDK lee, no el schema completo.
-  - **Límite de 32 KiB por frame** para igualar a Go (que lo hereda de `coder/websocket`): el WebSocket nativo no permite fijarlo, así que se chequea al recibir y se cierra con **4009** (espejo de 1009 en el rango privado: el `close()` nativo solo acepta 1000 y 3000–4999). No protege memoria (el frame ya llegó), pero el peer es el daemon local.
-  - `Conn.close()` espera el close frame del daemon como máximo **5 s** (igual que `coder/websocket`); después deja de esperar, pero el WebSocket nativo no puede soltar el socket, así que un plugin que termina ahí llama a `process.exit` (ver `examples/node/counter/src/main.ts`). Abortar el `signal` de `run` aborta en el acto el `signal` del handler en curso y descarta la cola, como cancelar el ctx en Go.
-  - Diferencias de forma con Go: `AbortSignal` en lugar de `context`; abortar un `readEvent` rechaza con el `reason` y **no** cierra la conexión; un handler que tira o rechaza equivale al panic recuperado de Go. Los miembros `@internal` (`runWithEnv`, `Conn.send`/`nextFrame`) quedan fuera del `.d.ts` por `stripInternal`.
-  - Tests: Vitest con coverage v8 (umbral 95% en líneas, statements, funciones y branches). Lint: ESLint (typescript-eslint strict + stylistic) + Prettier, mismo config que `keyforge-desktop`; los examples de `examples/node/*` comparten el de `node/` vía `npm run lint:examples`.
-  - Publish a npm: lo corre el owner, con tag `node/vX.Y.Z`.
-- **Python** (`python/`, decidido 2026-10-10): siempre la **última** versión de Python (hoy 3.15, en `.python-version` y `requires-python`; regla del owner para todo KeyForge). Tooling con **uv**.
-  - Única dependencia en runtime: **`websockets`** (la stdlib no trae WebSocket). Se conecta con `max_size=32 KiB` (cierra con 1009 de verdad), `close_timeout=5`, sin `open_timeout`, sin pings, sin compresión y sin proxy, para igualar a Go.
-  - Tipos del protocolo: `jdg-keyforge-protocol` de PyPI (generado en `keyforge-protocol/py`). Son `TypedDict` cerrados y no validan en runtime, así que el SDK chequea a mano lo que lee y **reconstruye** cada valor tipado campo por campo (sin `cast`).
-  - Diferencias de forma con Go: cancelar la task en lugar de `context`. Cancelar un `read_event` es seguro (websockets lo garantiza) y **no** cierra la conexión. Los handlers son `async def`; al parar se **cancela** su task (`CancelledError`) y un handler que se la traga no cuelga `run` (el dispatch loop chequea `task.cancelling()`). Una excepción del handler equivale al panic recuperado de Go.
-  - Logging con `logging` de la stdlib: `text_logger()` devuelve un `Logger` no registrado (no toca la config de la app) con `LogfmtFormatter`, que imprime como `key=value` todo lo que llega por `extra=`. `run` agrega `plugin=<id>` con un `LoggerAdapter(merge_extra=True)`.
-  - Los errores de `dial` se relanzan `from None`: la excepción original de websockets puede traer la URL con el token.
-  - **Distribución de plugins Python** (decidido 2026-10-10): el plugin trae sus dependencias en `vendor/` (`uv export ... | uv pip install --target vendor -r -`) y `main.py` lo pone primero en `sys.path`. Así no hace falta un venv por usuario. Entrypoint `python3.15 main.py` (en Windows `py -3.15 main.py`). Un `vendor/` armado en un SO sirve en los otros porque `websockets` cae a Python puro si su parte compilada no carga.
-  - Tests: pytest + pytest-asyncio (`asyncio_mode = auto`) + pytest-cov (`fail_under = 95`). Lint: ruff (lint + format) y mypy `--strict` con `disallow_any_explicit` (prohibido `Any`). Los examples comparten el config de ruff vía `extend`.
-  - Publish a PyPI: lo corre el owner (`uv build && uv publish`), con tag `python/vX.Y.Z`.
-- Lint: `golangci-lint`, siempre la **última release** (decisión del owner): CI usa `version: latest` y `make lint` compara la instalada con la última de GitHub (sin red avisa y corre igual). Los examples no tienen Makefile ni `.golangci.yml` propios: comparten `go/.golangci.yml` (decidido 2026-09-29), local vía `make lint-examples` y en CI vía `--config`. Un salto de versión mayor (v3) puede romper CI hasta migrar `.golangci.yml` y, probablemente, subir también `golangci-lint-action`.
+  - Los miembros `@internal` (`runWithEnv`, `Conn.send`/`nextFrame`) quedan fuera del `.d.ts` por `stripInternal`.
+  - Tests: Vitest con coverage v8 (umbral 95% en líneas, statements, funciones y branches). Lint: ESLint (typescript-eslint strict + stylistic) + Prettier, mismo config que `keyforge-desktop`; los examples comparten el de `node/` vía `npm run lint:examples`.
+- **Python** (`python/`, paquete PyPI `jdg-keyforge-sdk`): siempre la **última** versión de Python (hoy 3.15, en `.python-version` y `requires-python`; regla del owner para todo KeyForge). Tooling con **uv**. Única dependencia en runtime: `websockets`.
+  - Tests: pytest + pytest-asyncio (`asyncio_mode = auto`) + pytest-cov (`fail_under = 95`). Lint: ruff (lint + format) y mypy `--strict` con `disallow_any_explicit`. Los examples comparten el config de ruff vía `extend`.
+- **Tipos del protocolo:** nunca se redefinen a mano. Go: módulo `github.com/JoniDG/keyforge-protocol/go` (tag `go/vX.Y.Z`; en `go get` va sin el prefijo: `@v0.16.1`). Node: `@jdg-keyforge/protocol`. Python: `jdg-keyforge-protocol`.
+- **Lint Go:** `golangci-lint`, siempre la **última release** (decisión del owner): CI usa `version: latest` y `make lint` compara la instalada con la última de GitHub (sin red avisa y corre igual). Los examples no tienen Makefile ni `.golangci.yml` propios: comparten `go/.golangci.yml`, local vía `make lint-examples` y en CI vía `--config`. Un salto de versión mayor (v3) puede romper CI hasta migrar `.golangci.yml` y, probablemente, subir también `golangci-lint-action`.
+- **Publish:** lo corre el owner. npm con tag `node/vX.Y.Z`; PyPI (`uv build && uv publish`) con tag `python/vX.Y.Z`.
+
+## Dónde está el detalle (regla dura)
+
+Este archivo tiene solo lo transversal. **Las decisiones y el porqué de cada subsistema viven en el comentario del módulo que lo implementa**, en inglés (regla de idioma del código):
+
+- Go: el `doc.go` del paquete (o el comentario `// Command` de un example).
+- TS (`node/`): el comentario de cabecera (`@module`) del archivo principal del módulo.
+- Python (`python/`): el docstring del módulo.
+
+Antes de tocar un módulo, leé ese comentario. Una decisión nueva se documenta ahí en el mismo PR; acá solo se agrega si cambia una regla que cruza módulos o lenguajes. Si el PR agrega un subsistema, suma su fila a la tabla. Esos comentarios son **públicos** (repo, pkg.go.dev, `help()` de Python): se escriben para un dev externo, sin nomenclatura de planning interno.
+
+| Tema                                                                                                                            | Dónde                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Conexión Go: hello, token fuera de los errores, límite de 32 KiB, cancelar un `ReadEvent` bloqueado corta sin close frame       | `go/client/doc.go`                  |
+| Runtime de plugins Go: dispatch secuencial, lector + cola de 128, cola llena → drop, panics recuperados, cierre y no reconexión | `go/plugin/doc.go`                  |
+| Conexión Node: WebSocket nativo, guards a mano, 32 KiB → 4009, `close()` con 5 s y `process.exit`, `AbortSignal`                | `node/src/client.ts`                |
+| Runtime de plugins Node: espejo de Go, abort de `run`                                                                           | `node/src/plugin.ts`                |
+| Conexión Python: opciones de `connect`, reconstrucción de `TypedDict` sin `cast`, URL redactada en errores de `dial`            | `python/src/keyforge_sdk/client.py` |
+| Runtime de plugins Python: cancelación de tasks, `task.cancelling()`, logging (`text_logger`, `LogfmtFormatter`)                | `python/src/keyforge_sdk/plugin.py` |
+| Distribución de plugins Python (`vendor/`, entrypoint por SO)                                                                   | `examples/python/counter/main.py`   |
+| Credenciales de un plugin (subcomando `login`, `plugin-data/<id>/`, OAuth PKCE)                                                 | `examples/go/spotify/main.go`       |
 
 ## Comandos
 
@@ -78,18 +86,7 @@ make lint-install   # instala la última release de golangci-lint en $(go env GO
 
 - Coverage mínimo 95%.
 - Tests del client deben usar un WS server fake (no levantar el daemon real).
-- `t.Setenv` no se puede usar con `t.Parallel()`: el paquete `plugin` inyecta el lookup de la env var en un `run` interno, y solo un test no paralelo cubre `Run`.
 - Los ejemplos de `examples/go/` llevan test (manifest válido contra `protocol.PluginManifest`, cada action con su handler) y corren en el job `examples-go` del CI.
-
-### Runtime de plugins (`go/plugin`, decidido 2026-09-24)
-
-- Dispatch **secuencial y en orden** (modelo de event loop de Stream Deck): el estado por `Invocation.Context` no necesita locks; un handler lento que necesite paralelismo lanza su goroutine.
-- Un goroutine lee y encola (buffer de 128) para detectar el cierre aunque un handler esté corriendo y cancelarle el ctx.
-- **Cola llena → se descarta** la invocación nueva con un `Warn` (decidido 2026-09-28). No se pausa la lectura: core escribe con `writeTimeout` de 2s y cierra la conexión si vence, y como no reinicia plugins, pausar terminaría matando el plugin. Core además ya descarta del lado del daemon (`ErrPluginQueueFull`), así que es coherente con fire-and-forget.
-- **Panics en handlers se recuperan** en `dispatch` (decidido 2026-09-28): se loguean con stack y el plugin sigue, igual que `net/http` con cada request. Motivo: core no reinicia plugins caídos. Los panics en goroutines que lance el handler no se pueden recuperar y siguen matando el proceso.
-- Cierre del daemon: `Run` devuelve `nil` si es normal (1000/1001) y error si es anormal. Los invocations en cola al cerrarse se descartan. Nunca reconecta.
-- **Credenciales de un plugin** (decidido 2026-09-30, `examples/go/spotify`): el protocolo no da settings de plugin ni directorio de datos, así que un plugin que necesita login trae un subcomando (`login`) que se corre a mano una vez y guarda en `<UserConfigDir>/KeyForge/plugin-data/<id>/` (0600, escritura atómica). Fuera de `plugins/<id>/` porque instalar una versión nueva reemplaza esa carpeta. OAuth con PKCE y Client ID propio de cada usuario: ningún secreto viaja en el paquete.
-- `Invocation` es alias del tipo generado `protocol.ActionInvokedSchemaJsonData`; los errores de handler y los frames inválidos se loguean (fire-and-forget: no hay a quién reportarlos).
 
 ### Plugins externos primero
 

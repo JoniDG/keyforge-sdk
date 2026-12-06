@@ -63,6 +63,9 @@ func Run(ctx context.Context, cfg Config) error {
 	return run(ctx, cfg, os.LookupEnv)
 }
 
+// run takes the environment lookup as a parameter so tests can run in
+// parallel: t.Setenv can't be combined with t.Parallel, so only one
+// non-parallel test covers Run itself.
 func run(ctx context.Context, cfg Config, lookupEnv func(string) (string, bool)) error {
 	info, err := launchInfo(lookupEnv)
 	if err != nil {
