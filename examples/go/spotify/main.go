@@ -8,6 +8,18 @@
 //
 // Run without arguments, it is the plugin the daemon launches. See README.md
 // for creating the Spotify app and binding the actions.
+//
+// # Credentials
+//
+// The protocol gives plugins neither settings of their own nor a data
+// directory, so a plugin that needs a login ships a subcommand the user runs
+// once by hand. This one stores its tokens in
+// <UserConfigDir>/KeyForge/plugin-data/<plugin id>/, with mode 0600 and
+// atomic writes (Windows doesn't enforce the mode; there the per-user config
+// directory's ACLs protect the file). They live outside the plugin's install folder
+// (plugins/<plugin id>/) because installing a new version replaces that
+// folder. The login is OAuth with PKCE and a Client ID each user creates, so
+// the package carries no secret.
 package main
 
 import (

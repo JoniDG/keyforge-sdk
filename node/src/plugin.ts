@@ -16,6 +16,13 @@
  * handler that throws or rejects is logged and skipped; the plugin keeps
  * running.
  *
+ * The behavior mirrors the Go SDK's plugin package, whose package comment
+ * explains the reasons: sequential dispatch, dropping on a full queue rather
+ * than pausing the read, and surviving a failed handler because the daemon
+ * doesn't restart plugins. Aborting the signal given to run aborts the
+ * running handler's signal at once and drops the queued invocations, like
+ * cancelling the ctx in Go.
+ *
  * @module
  */
 import type { EventActionInvoked, PluginLaunchInfo } from '@jdg-keyforge/protocol';

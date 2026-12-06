@@ -2,7 +2,21 @@
 
 Connect, perform the hello handshake and read the events the daemon pushes.
 Calls are aborted the asyncio way: cancel the task or wrap the call in
-`asyncio.timeout`.
+`asyncio.timeout`. Cancelling `read_event` is safe (websockets guarantees
+it) and leaves the connection open.
+
+The connection matches the Go SDK: frames are limited to 32 KiB (a larger
+one closes the connection with 1009), `close` waits at most 5 s for the
+daemon's close frame, and there is no connect timeout of our own, no
+keepalive pings, no compression and no proxy.
+
+The protocol types are closed `TypedDict`s that aren't checked at runtime,
+so the client checks what it reads by hand and rebuilds each typed value
+field by field instead of casting it.
+
+The WebSocket URL carries the auth token, so `dial` reports a failed
+connection with the URL redacted, and raises outside the `except` block so
+the original exception isn't even kept as `__context__`.
 """
 
 import json

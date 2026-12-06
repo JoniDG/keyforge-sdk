@@ -2,6 +2,25 @@
  * Connection to the KeyForge daemon for plugins and external clients: connect,
  * perform the hello handshake and read the events the daemon pushes.
  *
+ * It uses Node's built-in WebSocket, so the SDK has no runtime dependencies.
+ * `@jdg-keyforge/protocol` only ships types, so incoming frames are checked by
+ * hand-written guards that cover what the SDK reads, not the full schema.
+ *
+ * Frames are limited to 32 KiB, like in the Go SDK and the daemon. The
+ * built-in WebSocket can't set a read limit, so the size is checked on
+ * arrival and the connection is closed with 4009: 1009 (message too big)
+ * mirrored in the private range, because its close() only accepts 1000 and
+ * 3000-4999. The check doesn't bound memory, since the frame has already
+ * arrived, but the peer is the local daemon.
+ *
+ * close() waits at most 5 s for the daemon's close frame, like the Go SDK.
+ * After that it stops waiting, but the built-in WebSocket can't release the
+ * socket, so a plugin that exits at that point should call process.exit (see
+ * examples/node/counter).
+ *
+ * Where Go takes a context, this module takes an AbortSignal. Aborting a
+ * readEvent rejects with the signal's reason and leaves the connection open.
+ *
  * @module
  */
 import { randomUUID } from 'node:crypto';

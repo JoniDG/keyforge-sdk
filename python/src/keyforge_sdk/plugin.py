@@ -11,6 +11,20 @@ coordination. A handler that needs to do slow work should start it in its own
 task instead of awaiting it: up to 128 invocations wait behind a running
 handler, and any that arrive past that are dropped and logged. A handler that
 raises is logged and skipped; the plugin keeps running.
+
+The behavior mirrors the Go SDK's plugin package, whose package comment
+explains the reasons: sequential dispatch, dropping on a full queue rather
+than pausing the read, and surviving a failed handler because the daemon
+doesn't restart plugins. Where Go cancels a context, this module cancels
+tasks: when the plugin stops, the running handler's task is cancelled, and a
+handler that swallows the `CancelledError` doesn't hang `run`, because the
+dispatch loop checks `task.cancelling()`.
+
+Logging uses the standard `logging` module without touching the
+application's configuration: `text_logger()` returns an unregistered
+`Logger` whose `LogfmtFormatter` prints everything passed in `extra=` as
+`key=value`, and `run` adds `plugin=<id>` through a
+`LoggerAdapter(merge_extra=True)`.
 """
 
 import asyncio

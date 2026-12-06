@@ -1,10 +1,15 @@
-"""Entry point the daemon runs: python3.15 main.py, from the plugin folder."""
+"""Entry point the daemon runs: python3.15 main.py, from the plugin folder.
+
+On Windows the manifest's entrypoint is py -3.15 main.py instead. The plugin
+ships its dependencies in vendor/ (see python/README.md in keyforge-sdk for
+how to build it), so it runs on any Python 3.15 without a virtual
+environment. A vendor/ built on one OS works on the others because
+websockets falls back to pure Python when its compiled part doesn't load.
+"""
 
 import sys
 from pathlib import Path
 
-# The plugin ships its dependencies in vendor/ (see python/README.md in
-# keyforge-sdk), so it runs on any Python 3.15 without a virtual environment.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
 
 import asyncio
