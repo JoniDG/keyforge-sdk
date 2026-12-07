@@ -1,6 +1,6 @@
 module github.com/JoniDG/keyforge-sdk/examples/go/echo
 
-go 1.24
+go 1.27
 
 replace github.com/JoniDG/keyforge-sdk/go => ../../../go
 

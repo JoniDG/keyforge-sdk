@@ -17,7 +17,7 @@ Toolkit para devs que quieren escribir **plugins** o **clientes externos** del d
 
 ## Stack
 
-- **Go** (`go/`): Go 1.24. WebSocket con `github.com/coder/websocket` (misma lib que `keyforge-core`; `websocket.Accept` sirve para el server fake de los tests). Tests: `testify`, `mockery`.
+- **Go** (`go/`): Go 1.27 (CI compila con la última estable, `go-version: stable`, para que govulncheck vea la stdlib parcheada). WebSocket con `github.com/coder/websocket` (misma lib que `keyforge-core`; `websocket.Accept` sirve para el server fake de los tests). Tests: `testify`, `mockery`.
 - **Node** (`node/`, paquete npm `@jdg-keyforge/sdk`): Node ≥22.4, TS estricto, **sin dependencias en runtime** (WebSocket nativo; `ws` solo como devDep para el daemon falso de los tests, `src/testing.ts`, fuera del build y del coverage).
   - Los examples de `examples/node/*` dependen de `file:../../../node`: necesitan `npm run build` en `node/` antes.
   - Los miembros `@internal` (`runWithEnv`, `Conn.send`/`nextFrame`) quedan fuera del `.d.ts` por `stripInternal`.
@@ -26,6 +26,7 @@ Toolkit para devs que quieren escribir **plugins** o **clientes externos** del d
   - Tests: pytest + pytest-asyncio (`asyncio_mode = auto`) + pytest-cov (`fail_under = 95`). Lint: ruff (lint + format) y mypy `--strict` con `disallow_any_explicit`. Los examples comparten el config de ruff vía `extend`.
 - **Tipos del protocolo:** nunca se redefinen a mano. Go: módulo `github.com/JoniDG/keyforge-protocol/go` (tag `go/vX.Y.Z`; en `go get` va sin el prefijo: `@v0.16.1`). Node: `@jdg-keyforge/protocol`. Python: `jdg-keyforge-protocol`.
 - **Lint Go:** `golangci-lint`, siempre la **última release** (decisión del owner): CI usa `version: latest` y `make lint` compara la instalada con la última de GitHub (sin red avisa y corre igual). Los examples no tienen Makefile ni `.golangci.yml` propios: comparten `go/.golangci.yml`, local vía `make lint-examples` y en CI vía `--config`. Un salto de versión mayor (v3) puede romper CI hasta migrar `.golangci.yml` y, probablemente, subir también `golangci-lint-action`.
+- **Seguridad en CI:** gitleaks (job `secrets`), `govulncheck` en los jobs Go, `npm audit --audit-level=high` y `pip-audit` (sobre `uv export --frozen --all-groups`) en los de Node y Python, y CodeQL (`codeql.yml`, repo público). Corren también semanalmente y por `workflow_dispatch`. Dependabot (`.github/dependabot.yml`) cubre `gomod`, `npm`, `uv` y `github-actions`. Actions de terceros pineadas por SHA.
 - **Publish:** lo corre el owner. npm con tag `node/vX.Y.Z`; PyPI (`uv build && uv publish`) con tag `python/vX.Y.Z`.
 
 ## Dónde está el detalle (regla dura)

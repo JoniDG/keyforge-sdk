@@ -5,11 +5,38 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Weekly run so new advisories surface without a PR, and gitleaks scans the
+  # whole history.
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Only PR runs are superseded; scheduled and main runs always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  secrets:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # Full history: on push and pull_request gitleaks scans only the new
+      # commits, on schedule and workflow_dispatch the whole history.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+
   test-go:
     name: Test (Go SDK)
     runs-on: ubuntu-latest
@@ -17,10 +44,10 @@ jobs:
       run:
         working-directory: ./go
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: stable
           cache: true
           cache-dependency-path: ./go/go.sum
       - name: Build
@@ -38,6 +65,8 @@ jobs:
           coverage=$(go tool cover -func=coverage.out | tail -1 | awk '{print $3}' | tr -d '%')
           echo "Coverage: ${coverage}%"
           awk -v c="$coverage" 'BEGIN { if (c+0 < 95) { print "::error::Coverage "c"% is below the 95% minimum"; exit 1 } }'
+      - name: Vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   examples-go:
     name: Examples (Go, ${{ matrix.example }})
@@ -50,19 +79,21 @@ jobs:
       run:
         working-directory: ./examples/go/${{ matrix.example }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: stable
           cache: true
           cache-dependency-path: ./examples/go/${{ matrix.example }}/go.sum
       - name: Vet
         run: go vet ./...
       - name: Test
         run: go test -race ./...
+      - name: Vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       # Always the latest release; `make lint-examples` fails locally when the installed
       # one falls behind it, so both run the same version.
-      - uses: golangci/golangci-lint-action@v8
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: latest
           working-directory: ./examples/go/${{ matrix.example }}
@@ -72,15 +103,15 @@ jobs:
     name: Lint (Go SDK)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.24'
+          go-version: stable
           cache: true
           cache-dependency-path: ./go/go.sum
       # Always the latest release; `make lint` fails locally when the installed
       # one falls behind it, so both run the same version.
-      - uses: golangci/golangci-lint-action@v8
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: latest
           working-directory: ./go
@@ -92,8 +123,8 @@ jobs:
       run:
         working-directory: ./node
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -114,8 +145,8 @@ jobs:
       run:
         working-directory: ./node
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -126,6 +157,8 @@ jobs:
       # The examples share the SDK's ESLint and Prettier config.
       - name: Lint examples
         run: npm run lint:examples
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
 
   examples-node:
     name: Examples (Node, ${{ matrix.example }})
@@ -135,8 +168,8 @@ jobs:
       matrix:
         example: [counter]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -151,6 +184,9 @@ jobs:
       - name: Install
         working-directory: ./examples/node/${{ matrix.example }}
         run: npm ci
+      - name: Audit dependencies
+        working-directory: ./examples/node/${{ matrix.example }}
+        run: npm audit --audit-level=high
       - name: Typecheck
         working-directory: ./examples/node/${{ matrix.example }}
         run: npm run typecheck
@@ -168,9 +204,9 @@ jobs:
       run:
         working-directory: ./python
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # uv installs the Python in python/.python-version (always the latest).
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: python/uv.lock
@@ -188,8 +224,8 @@ jobs:
       run:
         working-directory: ./python
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: python/uv.lock
@@ -197,6 +233,11 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src tests
+      # Audits every locked dependency, dev groups included.
+      - name: Audit dependencies
+        run: |
+          uv export --frozen --all-groups --no-emit-project --no-emit-local -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --require-hashes --strict
 
   examples-python:
     name: Examples (Python, ${{ matrix.example }})
@@ -209,8 +250,8 @@ jobs:
       run:
         working-directory: ./examples/python/${{ matrix.example }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: examples/python/${{ matrix.example }}/uv.lock
@@ -223,6 +264,12 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
           uv run mypy .
+      # Audits every locked dependency, dev groups included. The local SDK
+      # (--no-emit-local) is audited by the SDK's own job.
+      - name: Audit dependencies
+        run: |
+          uv export --frozen --all-groups --no-emit-project --no-emit-local -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --require-hashes --strict
       # Packages the plugin the way python/README.md describes and runs it
       # outside the venv: it must find every dependency in vendor/ and stop
       # because it wasn't launched by the daemon.

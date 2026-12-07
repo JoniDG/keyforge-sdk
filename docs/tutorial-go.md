@@ -8,7 +8,7 @@ This tutorial builds a **counter for streams** (deaths, wins, coffees) from an e
 
 On the way you'll use everything a plugin usually needs: the manifest, action params, per-binding state, encoders and tests. The finished plugin lives in [`examples/go/counter`](../examples/go/counter/); if you get stuck, compare against it.
 
-**You need:** Go 1.24+, the KeyForge app with `keyforged` running, and a device with at least one key (an encoder for step 6).
+**You need:** Go 1.27+, the KeyForge app with `keyforged` running, and a device with at least one key (an encoder for step 6).
 
 ## 1. How a plugin works
 
