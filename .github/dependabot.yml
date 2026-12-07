@@ -1,0 +1,56 @@
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /go
+      - /examples/go/*
+    schedule:
+      interval: weekly
+    # Waits a week before proposing a new version, so a compromised release
+    # is usually yanked first. Security updates skip the cooldown.
+    cooldown:
+      default-days: 7
+    groups:
+      gomod-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directories:
+      - /node
+      - /examples/node/*
+    schedule:
+      interval: weekly
+    # Waits a week before proposing a new version, so a compromised release
+    # is usually yanked first. Security updates skip the cooldown.
+    cooldown:
+      default-days: 7
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directories:
+      - /python
+      - /examples/python/*
+    schedule:
+      interval: weekly
+    # Waits a week before proposing a new version, so a compromised release
+    # is usually yanked first. Security updates skip the cooldown.
+    cooldown:
+      default-days: 7
+    groups:
+      uv-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Waits a week before proposing a new version, so a compromised release
+    # is usually yanked first. Security updates skip the cooldown.
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns: ["*"]
